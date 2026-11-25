@@ -8,7 +8,7 @@ offline/DI runs), so the prompt's capability claims always match the live
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional
 
 from agents.agent_api.app.graph.prompts.orchestrator import (
@@ -375,6 +375,45 @@ def build_routing_query(
     return RoutingQuery(text=text, latest_user_text=latest_user_text)
 
 
+def _fmt_day(day: date) -> str:
+    return f"{day:%a} {day.isoformat()}"
+
+
+def build_relative_date_reference(today: date) -> List[str]:
+    """Precomputed weekday resolutions for ``today``.
+
+    Low-reasoning model turns get relative weekday arithmetic wrong (e.g. "next
+    Wednesday" on a Tuesday resolved to tomorrow), so the deterministic rules
+    stated in the system prompt are evaluated here and handed to the model as
+    lookups instead of left as mental arithmetic:
+
+    - "this <weekday>" / bare weekday: nearest future occurrence, excluding today;
+    - "next <weekday>": that weekday in the following Monday–Sunday week.
+    """
+
+    this_monday = today - timedelta(days=today.weekday())
+    next_monday = this_monday + timedelta(days=7)
+    lines = [
+        f"Today: {_fmt_day(today)}",
+        f"Tomorrow: {_fmt_day(today + timedelta(days=1))}",
+        f"This week (Mon–Sun): {this_monday.isoformat()} to "
+        f"{(this_monday + timedelta(days=6)).isoformat()}",
+        f"Next week (Mon–Sun): {next_monday.isoformat()} to "
+        f"{(next_monday + timedelta(days=6)).isoformat()}",
+        "Weekday resolution (use these dates; do not recompute):",
+    ]
+    for offset in range(7):
+        weekday_index = (today.weekday() + 1 + offset) % 7
+        this_day = today + timedelta(days=1 + offset)
+        next_day = next_monday + timedelta(days=weekday_index)
+        name = f"{this_day:%A}"
+        lines.append(
+            f'- "{name}" / "this {name}": {this_day.isoformat()}; '
+            f'"next {name}": {next_day.isoformat()}'
+        )
+    return lines
+
+
 def build_user_prompt_with_request_datetime(
     user_prompt: str,
     timezone: Optional[str] = None,
@@ -388,6 +427,7 @@ def build_user_prompt_with_request_datetime(
     lines = [
         f"Current datetime: {current.isoformat(timespec='seconds')}",
         f"Current day: {current:%A}",
+        *build_relative_date_reference(current.date()),
         "",
         build_user_request_context(user_prompt, reply_context=reply_context),
     ]

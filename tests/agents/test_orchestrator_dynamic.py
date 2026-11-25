@@ -231,6 +231,45 @@ class TestRuntimeContextPrompt:
             and "Current day: Friday" in messages[0]["content"]
         )
 
+    def test_header_precomputes_next_weekday_on_tuesday(self):
+        # Regression: on Tue 2026-11-24 "next wed" was answered as 2026-11-25.
+        instant = datetime.fromisoformat("2026-11-24T20:04:00+08:00")
+        with patch(
+            "agents.agent_api.app.graph.prompts.context._current_user_datetime",
+            return_value=instant,
+        ):
+            content = build_initial_messages(
+                "next wed anything on?", runtime_context=make_snapshot()
+            )[0]["content"]
+
+        assert '"Wednesday" / "this Wednesday": 2026-11-25; "next Wednesday": 2026-12-02' in content
+        assert '"Tuesday" / "this Tuesday": 2026-12-01; "next Tuesday": 2026-12-01' in content
+        assert "This week (Mon–Sun): 2026-11-23 to 2026-11-29" in content
+        assert "Next week (Mon–Sun): 2026-11-30 to 2026-12-06" in content
+        assert content.endswith("Current user message:\nnext wed anything on?")
+
+    def test_weekday_reference_matches_rules_for_every_weekday(self):
+        from datetime import date, timedelta
+
+        from agents.agent_api.app.graph.prompts.context import (
+            build_relative_date_reference,
+        )
+
+        start = date(2026, 11, 23)  # Monday
+        for shift in range(7):
+            today = start + timedelta(days=shift)
+            text = "\n".join(build_relative_date_reference(today))
+            next_monday = today - timedelta(days=today.weekday()) + timedelta(days=7)
+            for weekday in range(7):
+                this_day = today + timedelta(days=((weekday - today.weekday()) % 7) or 7)
+                next_day = next_monday + timedelta(days=weekday)
+                assert next_day > today
+                name = f"{this_day:%A}"
+                assert (
+                    f'"this {name}": {this_day.isoformat()}; '
+                    f'"next {name}": {next_day.isoformat()}'
+                ) in text
+
     def test_relative_weekday_semantics_are_deterministic(self):
         prompt = get_orchestrator_prompt(runtime_context=make_snapshot())
 
