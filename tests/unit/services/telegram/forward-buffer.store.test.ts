@@ -331,6 +331,18 @@ describe('formatForwardContext', () => {
     expect(out).toContain('Instruction: summarize these');
   });
 
+  it('limits the table requirement to date availability polls outside the forwarded content', () => {
+    const out = formatForwardContext(
+      [msg({ text: '[poll] Question: When are you free?\nOptions:\n1. December 7\n2. December 8' })],
+      'compare these options',
+    );
+    const rule = 'Only if a forwarded poll lists date options and asks when the user is free, your answer must include a table showing availability for those dates.';
+
+    expect(out).toContain(rule);
+    expect(out.indexOf(rule)).toBeLessThan(out.indexOf('<<<FORWARDED>>>'));
+    expect(out).toContain('<<<END FORWARDED>>>\n\nInstruction: compare these options');
+  });
+
   // A `---` fence makes the preceding line a setext H2, which the model mirrors and
   // Telegram then renders as bold. Fences must stay heading-free.
   it('fences the block without setext-heading delimiters', () => {
